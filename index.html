@@ -603,8 +603,8 @@
             const { data, error } = await sb.from('production_settings').select('*').eq('id', 1).maybeSingle();
             if (error) { alert(error.message); return }
             const x = data || {};
-            openModal('PM contact information', `<div class="notice">PM contact details for production members.</div><div class="field"><label>PM contact email</label><input name="pm_contact_email" type="email" value="${esc(x.pm_contact_email || '')}" ${profile.role === 'director' ? '' : 'readonly'}></div><div class="field"><label>Other PM contact method (optional)</label><input name="pm_contact_other" value="${esc(x.pm_contact_other || '')}" ${profile.role === 'director' ? '' : 'readonly'}></div>`, async fd => {
-                if (profile.role !== 'director') return;
+            openModal('PM contact information', `<div class="notice">PM contact details for production members.</div><div class="field"><label>PM contact email</label><input name="pm_contact_email" type="email" value="${esc(x.pm_contact_email || '')}" ${manager() ? '' : 'readonly'}></div><div class="field"><label>Other PM contact method (optional)</label><input name="pm_contact_other" value="${esc(x.pm_contact_other || '')}" ${manager() ? '' : 'readonly'}></div>`, async fd => {
+                if (!manager()) return;
                 const { error } = await sb.from('production_settings').upsert({ id: 1, pm_contact_email: fd.get('pm_contact_email'), pm_contact_other: fd.get('pm_contact_other'), production_title: $('productionTitle').textContent });
                 if (error) throw error;
                 toast('PM contact saved')
