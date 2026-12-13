@@ -690,9 +690,18 @@ $('productionUpdateForm').onsubmit = async e => {
             const { data, error } = await sb.from('production_settings').select('*').eq('id', 1).maybeSingle();
             if (error) { alert(error.message); return }
             const x = data || {};
-            openModal('PM contact information', `<div class="notice">PM contact details for production members.</div><div class="field"><label>PM contact email</label><input name="pm_contact_email" type="email" value="${esc(x.pm_contact_email || '')}" ${manager() ? '' : 'readonly'}></div><div class="field"><label>Other PM contact method (optional)</label><input name="pm_contact_other" value="${esc(x.pm_contact_other || '')}" ${manager() ? '' : 'readonly'}></div>`, async fd => {
+            openModal('PM contact information', `<div class="notice">PM contact details for production members.</div><div class="field"><label>PM contact email</label><input name="pm_contact_email" type="email" value="${esc(x.pm_contact_email || '')}" ${manager() ? '' : 'readonly'}></div><div class="field"><label>Other PM contact method (optional)</label><input name="pm_contact_other" value="${esc(x.pm_contact_other || '')}" ${manager() ? '' : 'readonly'}></div>
+<div class="field"><label>Second PM contact email</label><input name="pm2_contact_email" type="email" value="${esc(x.pm2_contact_email || '')}" ${manager() ? '' : 'readonly'}></div>
+<div class="field"><label>Other contact method for second PM (optional)</label><input name="pm2_contact_other" value="${esc(x.pm2_contact_other || '')}" ${manager() ? '' : 'readonly'}></div>`, async fd => {
                 if (!manager()) return;
-                const { error } = await sb.from('production_settings').upsert({ id: 1, pm_contact_email: fd.get('pm_contact_email'), pm_contact_other: fd.get('pm_contact_other'), production_title: $('productionTitle').textContent });
+                const { error } = await sb.from('production_settings')
+    .update({
+        pm_contact_email: fd.get('pm_contact_email'),
+        pm_contact_other: fd.get('pm_contact_other'),
+        pm2_contact_email: fd.get('pm2_contact_email'),
+        pm2_contact_other: fd.get('pm2_contact_other')
+    })
+    .eq('id', 1);
                 if (error) throw error;
                 toast('PM contact saved')
             });
