@@ -549,6 +549,23 @@
         <section class="panel" style="margin-top:14px">
             <div class="panelhead">
                 <div>
+                    <section class="panel" style="margin-top:14px">
+    <div class="panelhead">
+        <div>
+            <h3>Production-Wide Updates</h3>
+            <div class="muted">Updates from every department, all in one place.</div>
+        </div>
+    </div>
+    <form id="productionUpdateForm" class="formgrid">
+        <div class="field wide">
+            <label>Post a production-wide update</label>
+            <textarea id="productionUpdateText"
+                placeholder="Share news with the whole production team..." required></textarea>
+        </div>
+        <button class="btn primary" type="submit">Post update</button>
+    </form>
+    <div id="productionUpdatesList"></div>
+</section>
                     <h3>Department updates</h3>
                     <div class="muted">Share progress, questions and blockers.</div>
                 </div>
@@ -579,12 +596,30 @@
         function toast(s = 'Saved') { const t = $('toast'); t.textContent = s; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 1500) } function msg(s) { $('authMsg').textContent = s }
         function openModal(title, html, submit) { $('modalTitle').textContent = title; $('modalForm').innerHTML = html + `<div class="modalfoot"><button type="button" class="btn" id="cancelModal">Cancel</button><button class="btn primary" type="submit">Save</button></div>`; $('modalBg').classList.add('open'); $('cancelModal').onclick = closeModal; $('modalForm').onsubmit = async e => { e.preventDefault(); const fd = new FormData(e.target); try { await submit(fd); closeModal() } catch (err) { alert(err.message) } } } function closeModal() { $('modalBg').classList.remove('open') }
         async function loadProfile() { const { data, error } = await sb.from('profiles').select('*').eq('id', user.id).single(); if (error) throw error; profile = data; $('roleLabel').textContent = (profile.display_name || user.email) + ' · ' + (profile.role === 'director' ? 'Br. Mahdi Right hand' : profile.role === 'manager' ? 'PM' : profile.role.toUpperCase()); $('manageBtn').classList.toggle('hidden', profile.role !== 'director'); $('addDeptBtn').classList.toggle('hidden', !manager()); $('addTaskBtn').classList.toggle('hidden', !manager()); }
-        async function loadAll() { const d = await sb.from('departments').select('*').order('name'); if (d.error) throw d.error; departments = d.data; const setting = await sb.from('production_settings').select('*').eq('id', 1).maybeSingle(); if (setting.data) $('productionTitle').textContent = setting.data.production_title || 'Our School Play'; renderDepartments(); if (departments.length) { if (!selectedDept || !departments.some(x => x.id === selectedDept)) selectedDept = departments[0].id; await loadDepartment() } else { $('deptTitle').textContent = 'No departments yet'; $('taskList').innerHTML = '<div class="empty">A director or manager can add the first department.</div>'; $('updatesList').innerHTML = '' } }
+        async function loadAll() { const d = await sb.from('departments').select('*').order('name'); if (d.error) throw d.error; departments = d.data; const setting = await sb.from('production_settings').select('*').eq('id', 1).maybeSingle(); if (setting.data) $('productionTitle').textContent = setting.data.production_title || 'Our School Play'; 
+        await loadProductionUpdates();
+         if (departments.length) { if (!selectedDept || !departments.some(x => x.id === selectedDept)) selectedDept = departments[0].id; await loadDepartment() } else { $('deptTitle').textContent = 'No departments yet'; $('taskList').innerHTML = '<div class="empty">A director or manager can add the first department.</div>'; $('updatesList').innerHTML = '' } }
         function renderDepartments() { $('departmentList').innerHTML = departments.map(d => `<button class="dept ${d.id === selectedDept ? 'active' : ''}" data-dept="${d.id}">${esc(d.name)}</button>`).join(''); document.querySelectorAll('[data-dept]').forEach(b => b.onclick = async () => { selectedDept = b.dataset.dept; renderDepartments(); await loadDepartment() }); $('deptCount').textContent = departments.length }
         async function loadDepartment() { const dep = departments.find(x => x.id === selectedDept); if (!dep) return; $('deptTitle').textContent = dep.name; $('deptSubtitle').textContent = 'Tasks, ordered steps and deadlines'; const t = await sb.from('tasks').select('*, task_steps(*)').eq('department_id', selectedDept).order('created_at'); if (t.error) throw t.error; tasks = t.data || []; tasks.forEach(x => x.task_steps.sort((a, b) => a.position - b.position)); renderTasks(); const u = await sb.from('department_updates').select('*, profiles(display_name,email)').eq('department_id', selectedDept).order('created_at', { ascending: false }).limit(30); if (u.error) throw u.error; updates = u.data || []; renderUpdates(); renderStats() }
         function renderStats() { const all = tasks.flatMap(t => t.task_steps || []); const done = all.filter(s => s.done).length; $('openCount').textContent = tasks.filter(t => !t.task_steps.every(s => s.done)).length; $('doneCount').textContent = all.length ? Math.round(done / all.length * 100) + '%' : '0%' }
         function renderTasks() { if (!tasks.length) { $('taskList').innerHTML = '<div class="empty">No tasks yet. Add a main task to get started.</div>'; renderStats(); return } $('taskList').innerHTML = tasks.map(t => { const steps = t.task_steps || [], done = steps.filter(s => s.done).length, locked = t.order_mode === 'sequential'; return `<article class="task"><div class="tasktop"><div><div class="tasktitle">${esc(t.title)}</div><div class="meta">${esc(t.description || '')}${t.due_date ? ' · Main deadline: ' + dateFmt(t.due_date) : ''}</div><div class="meta">${locked ? 'Steps must be completed in order' : 'Steps can be completed in any order'} · ${done}/${steps.length} steps complete</div></div>${manager() ? `<button class="btn" data-edittask="${t.id}">Edit</button>` : ''}</div><div class="steps">${steps.map((s, i) => { const blocked = locked && i > 0 && !steps.slice(0, i).every(x => x.done); return `<div class="step ${blocked ? 'locked' : ''}"><input type="checkbox" data-step="${s.id}" ${s.done ? 'checked' : ''} ${blocked ? 'disabled' : ''} aria-label="Complete ${esc(s.title)}"><div><div class="stepname ${s.done ? 'done' : ''}">${i + 1}. ${esc(s.title)}</div><div class="stepmeta">Due: ${dateFmt(s.due_date)}${s.progress_note ? ' · ' + esc(s.progress_note) : ''}</div></div>${manager() ? `<button class="btn" data-editstep="${s.id}">Edit</button>` : ''}</div>` }).join('') || '<div class="meta">No small steps added yet.</div>'}</div></article>` }).join(''); document.querySelectorAll('[data-step]').forEach(el => el.onchange = async () => { const { error } = await sb.rpc('update_step_progress', { p_step_id: el.dataset.step, p_done: el.checked, p_progress_note: null }); if (error) { alert(error.message); return } await loadDepartment(); toast('Progress updated') }); document.querySelectorAll('[data-edittask]').forEach(el => el.onclick = () => editTask(el.dataset.edittask)); document.querySelectorAll('[data-editstep]').forEach(el => el.onclick = () => editStep(el.dataset.editstep)); renderStats() }
-        function renderUpdates() { $('updatesList').innerHTML = updates.map(u => `<div class="task"><div class="tasktitle">${esc(u.profiles?.display_name || u.profiles?.email || 'Production member')}</div><div class="meta">${new Date(u.created_at).toLocaleString()}</div><div style="margin-top:6px;white-space:pre-wrap">${esc(u.body)}</div></div>`).join('') || '<p class="muted">No updates yet.</p>' }
+        function renderUpdates() { $('updatesList').innerHTML = updates.map(u => `<div class="task"><div class="tasktitle">${esc(u.profiles?.display_name || u.profiles?.email || 'Production member')}</div><div class="meta">${new Date(u.created_at).toLocaleString()}</div><div style="margin-top:6px;white-space:pre-wrap">${esc(u.body)}</div></div>`).join('') || '<p class="muted">No updates yet.</p>' }async function loadProductionUpdates() {
+    const { data, error } = await sb
+        .from('production_updates')
+        .select('*, profiles(display_name,email), departments(name)')
+        .order('created_at', { ascending: false })
+        .limit(50);
+
+    if (error) throw error;
+
+    $('productionUpdatesList').innerHTML = (data || []).map(u => `
+        <div class="task">
+            <div class="tasktitle">${esc(u.profiles?.display_name || u.profiles?.email || 'Production member')}</div>
+            <div class="meta">${esc(u.departments?.name || 'Whole production')} · ${new Date(u.created_at).toLocaleString()}</div>
+            <div style="margin-top:6px;white-space:pre-wrap">${esc(u.body)}</div>
+        </div>
+    `).join('') || '<p class="muted">No production-wide updates yet.</p>';
+}
         $('addDeptBtn').onclick = () => openModal('Add department', `<div class="field"><label>Department name</label><input name="name" required placeholder="e.g. Lighting"></div><div class="field"><label>Description (optional)</label><input name="description"></div>`, async fd => { const { error } = await sb.from('departments').insert({ name: fd.get('name'), description: fd.get('description') }); if (error) throw error; await loadAll(); toast() });
         $('addTaskBtn').onclick = () => taskForm(); function taskForm(existing = null) { const steps = existing?.task_steps || []; openModal(existing ? 'Edit main task' : 'Create main task', `<div class="formgrid"><div class="field wide"><label>Main task</label><input name="title" required value="${esc(existing?.title || '')}" placeholder="Build the main stage"></div><div class="field wide"><label>Description</label><textarea name="description">${esc(existing?.description || '')}</textarea></div><div class="field"><label>Main deadline</label><input type="date" name="due_date" value="${existing?.due_date || ''}"></div><div class="field"><label>Step order</label><select name="order_mode"><option value="sequential" ${existing?.order_mode !== 'any' ? 'selected' : ''}>Must be completed in order</option><option value="any" ${existing?.order_mode === 'any' ? 'selected' : ''}>Any order</option></select></div></div><div class="notice">Add a separate deadline for every small step. You can add more steps later by editing this task.</div><div id="stepEditors">${steps.map((s, i) => stepEditor(s.title, s.due_date, i, s.id)).join('')}</div><button type="button" class="btn" id="addStepEditor">+ Add a small step</button>`, async fd => { const title = fd.get('title'), description = fd.get('description'), due_date = fd.get('due_date') || null, order_mode = fd.get('order_mode'); let taskId = existing?.id; if (existing) { const { error } = await sb.from('tasks').update({ title, description, due_date, order_mode }).eq('id', taskId); if (error) throw error } else { const { data, error } = await sb.from('tasks').insert({ department_id: selectedDept, title, description, due_date, order_mode, created_by: user.id }).select().single(); if (error) throw error; taskId = data.id } const editors = [...document.querySelectorAll('.stepeditor')]; const rows = editors.map((el, i) => ({ id: el.querySelector('[name="stepId"]').value || null, task_id: taskId, title: el.querySelector('[name="stepTitle"]').value.trim(), due_date: el.querySelector('[name="stepDate"]').value || null, position: i })).filter(x => x.title); const kept = rows.map(x => x.id).filter(Boolean); if (existing) { const removed = steps.filter(x => !kept.includes(x.id)); for (const oldStep of removed) { const { error } = await sb.from('task_steps').delete().eq('id', oldStep.id); if (error) throw error } } for (const row of rows) { if (row.id) {
     const oldStep = steps.find(s => s.id === row.id);
@@ -598,7 +633,67 @@
 } else { const { error } = await sb.from('task_steps').insert({ task_id: row.task_id, title: row.title, due_date: row.due_date, position: row.position }); if (error) throw error } } await loadDepartment(); toast('Task saved') }); $('addStepEditor').onclick = () => { $('stepEditors').insertAdjacentHTML('beforeend', stepEditor('', '', $('stepEditors').children.length)) } }
         function stepEditor(title = '', date = '', i = 0, id = '') { return `<div class="stepeditor"><input type="hidden" name="stepId" value="${id || ''}"><input name="stepTitle" required placeholder="Step ${i + 1}" value="${esc(title)}"><input name="stepDate" type="date" aria-label="Step ${i + 1} deadline" value="${date || ''}"><button type="button" class="btn" onclick="this.parentElement.remove()" aria-label="Remove step">×</button></div>` }
         function editTask(id) { const t = tasks.find(x => x.id === id); if (t) taskForm(t) } function editStep(id) { const step = tasks.flatMap(t => t.task_steps).find(s => s.id === id); if (!step) return; openModal('Edit small step', `<div class="field"><label>Step name</label><input name="title" required value="${esc(step.title)}"></div><div class="field"><label>Deadline</label><input name="due_date" type="date" value="${step.due_date || ''}"></div><div class="field"><label>Progress note</label><textarea name="progress_note">${esc(step.progress_note || '')}</textarea></div>`, async fd => { const { error } = await sb.rpc('manager_edit_step', { p_step_id: id, p_title: fd.get('title'), p_due_date: fd.get('due_date') || null, p_progress_note: fd.get('progress_note') }); if (error) throw error; await loadDepartment(); toast() }) }
-        $('updateForm').onsubmit = async e => { e.preventDefault(); const body = $('updateText').value.trim(); if (!body) return; const { error } = await sb.from('department_updates').insert({ department_id: selectedDept, user_id: user.id, body }); if (error) { alert(error.message); return } $('updateText').value = ''; await loadDepartment(); toast('Update posted') };
+        $('updateForm').onsubmit = async e => { e.preventDefault(); const body = $('updateText').value.trim(); if (!body) return; const { error } = await sb.from('department_updates').insert({ department_id: selectedDept, user_id: user.id, body }); if (error) { alert(error.message); return } $('updateText').value = ''; await loadDepartment(); toast('Update posted') }$('productionUpdateForm').onsubmit = async e => {
+    e.preventDefault();
+
+    const body = $('productionUpdateText').value.trim();
+    if (!body) return;
+
+    const { error } = await sb.from('production_updates').insert({
+        user_id: user.id,
+        department_id: selectedDept,
+        body
+    });
+
+    if (error) {
+        alert(error.message);
+        return;
+    }
+
+    $('productionUpdateText').value = '';
+    await loadProductionUpdates();
+    toast('Production update posted');
+};$('productionUpdateForm').onsubmit = async e => {
+    e.preventDefault();
+
+    const body = $('productionUpdateText').value.trim();
+    if (!body) return;
+
+    const { error } = await sb.from('production_updates').insert({
+        user_id: user.id,
+        department_id: selectedDept,
+        body
+    });
+
+    if (error) {
+        alert(error.message);
+        return;
+    }
+
+    $('productionUpdateText').value = '';
+    await loadProductionUpdates();
+    toast('Production update posted');
+};;$('productionUpdateForm').onsubmit = async e => {
+    e.preventDefault();
+
+    const body = $('productionUpdateText').value.trim();
+    if (!body) return;
+
+    const { error } = await sb.from('production_updates').insert({
+        user_id: user.id,
+        department_id: selectedDept,
+        body
+    });
+
+    if (error) {
+        alert(error.message);
+        return;
+    }
+
+    $('productionUpdateText').value = '';
+    await loadProductionUpdates();
+    toast('Production update posted');
+};
         $('contactBtn').onclick = async () => { const { data, error } = await sb.from('production_settings').select('*').eq('id', 1).maybeSingle(); if (error) { alert(error.message); return } const x = data || {}; openModal('Director contact information', `<div class="notice">Only enter details you want production members to use to contact you.</div><div class="field"><label>Contact email</label><input name="contact_email" type="email" value="${esc(x.contact_email || '')}" ${profile.role === 'director' ? '' : 'readonly'}></div><div class="field"><label>Other contact method (optional)</label><input name="contact_other" value="${esc(x.contact_other || '')}" ${profile.role === 'director' ? '' : 'readonly'}></div>`, async fd => { if (profile.role !== 'director') return; const { error } = await sb.from('production_settings').upsert({ id: 1, contact_email: fd.get('contact_email'), contact_other: fd.get('contact_other'), production_title: $('productionTitle').textContent }); if (error) throw error; toast('Contact saved') }) }; $('pmContactBtn').onclick = async () => {
             const { data, error } = await sb.from('production_settings').select('*').eq('id', 1).maybeSingle();
             if (error) { alert(error.message); return }
