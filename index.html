@@ -547,6 +547,44 @@
             </main>
         </div>
         <section class="panel" style="margin-top:14px">
+    <div class="panelhead">
+        <div>
+            <h3>Production-Wide Updates</h3>
+            <div class="muted">Updates from every department, all in one place.</div>
+        </div>
+    </div>
+
+    <form id="productionUpdateForm" class="formgrid">
+        <div class="field wide">
+            <label>Post a production-wide update</label>
+            <textarea id="productionUpdateText"
+                placeholder="Share news with the whole production team..." required></textarea>
+        </div>
+        <button class="btn primary" type="submit">Post update</button>
+    </form>
+
+    <div id="productionUpdatesList"></div>
+</section>
+
+<section class="panel" style="margin-top:14px">
+    <div class="panelhead">
+        <div>
+            <h3>Department updates</h3>
+            <div class="muted">Share progress, questions and blockers.</div>
+        </div>
+    </div>
+
+    <form id="updateForm" class="formgrid">
+        <div class="field wide">
+            <label>Post an update</label>
+            <textarea id="updateText"
+                placeholder="What's happening? Any blockers or progress?" required></textarea>
+        </div>
+        <button class="btn primary" type="submit">Post update</button>
+    </form>
+
+    <div id="updatesList"></div>
+</section>
             <div class="panelhead">
                 <div>
                     <section class="panel" style="margin-top:14px">
@@ -597,6 +635,7 @@
         function openModal(title, html, submit) { $('modalTitle').textContent = title; $('modalForm').innerHTML = html + `<div class="modalfoot"><button type="button" class="btn" id="cancelModal">Cancel</button><button class="btn primary" type="submit">Save</button></div>`; $('modalBg').classList.add('open'); $('cancelModal').onclick = closeModal; $('modalForm').onsubmit = async e => { e.preventDefault(); const fd = new FormData(e.target); try { await submit(fd); closeModal() } catch (err) { alert(err.message) } } } function closeModal() { $('modalBg').classList.remove('open') }
         async function loadProfile() { const { data, error } = await sb.from('profiles').select('*').eq('id', user.id).single(); if (error) throw error; profile = data; $('roleLabel').textContent = (profile.display_name || user.email) + ' · ' + (profile.role === 'director' ? 'Br. Mahdi Right hand' : profile.role === 'manager' ? 'PM' : profile.role.toUpperCase()); $('manageBtn').classList.toggle('hidden', profile.role !== 'director'); $('addDeptBtn').classList.toggle('hidden', !manager()); $('addTaskBtn').classList.toggle('hidden', !manager()); }
         async function loadAll() { const d = await sb.from('departments').select('*').order('name'); if (d.error) throw d.error; departments = d.data; const setting = await sb.from('production_settings').select('*').eq('id', 1).maybeSingle(); if (setting.data) $('productionTitle').textContent = setting.data.production_title || 'Our School Play'; 
+        renderDepartments();
         await loadProductionUpdates();
          if (departments.length) { if (!selectedDept || !departments.some(x => x.id === selectedDept)) selectedDept = departments[0].id; await loadDepartment() } else { $('deptTitle').textContent = 'No departments yet'; $('taskList').innerHTML = '<div class="empty">A director or manager can add the first department.</div>'; $('updatesList').innerHTML = '' } }
         function renderDepartments() { $('departmentList').innerHTML = departments.map(d => `<button class="dept ${d.id === selectedDept ? 'active' : ''}" data-dept="${d.id}">${esc(d.name)}</button>`).join(''); document.querySelectorAll('[data-dept]').forEach(b => b.onclick = async () => { selectedDept = b.dataset.dept; renderDepartments(); await loadDepartment() }); $('deptCount').textContent = departments.length }
@@ -633,9 +672,26 @@
 } else { const { error } = await sb.from('task_steps').insert({ task_id: row.task_id, title: row.title, due_date: row.due_date, position: row.position }); if (error) throw error } } await loadDepartment(); toast('Task saved') }); $('addStepEditor').onclick = () => { $('stepEditors').insertAdjacentHTML('beforeend', stepEditor('', '', $('stepEditors').children.length)) } }
         function stepEditor(title = '', date = '', i = 0, id = '') { return `<div class="stepeditor"><input type="hidden" name="stepId" value="${id || ''}"><input name="stepTitle" required placeholder="Step ${i + 1}" value="${esc(title)}"><input name="stepDate" type="date" aria-label="Step ${i + 1} deadline" value="${date || ''}"><button type="button" class="btn" onclick="this.parentElement.remove()" aria-label="Remove step">×</button></div>` }
         function editTask(id) { const t = tasks.find(x => x.id === id); if (t) taskForm(t) } function editStep(id) { const step = tasks.flatMap(t => t.task_steps).find(s => s.id === id); if (!step) return; openModal('Edit small step', `<div class="field"><label>Step name</label><input name="title" required value="${esc(step.title)}"></div><div class="field"><label>Deadline</label><input name="due_date" type="date" value="${step.due_date || ''}"></div><div class="field"><label>Progress note</label><textarea name="progress_note">${esc(step.progress_note || '')}</textarea></div>`, async fd => { const { error } = await sb.rpc('manager_edit_step', { p_step_id: id, p_title: fd.get('title'), p_due_date: fd.get('due_date') || null, p_progress_note: fd.get('progress_note') }); if (error) throw error; await loadDepartment(); toast() }) }
-        $('updateForm').onsubmit = async e => { e.preventDefault(); const body = $('updateText').value.trim(); if (!body) return; const { error } = await sb.from('department_updates').insert({ department_id: selectedDept, user_id: user.id, body }); if (error) { alert(error.message); return } $('updateText').value = ''; await loadDepartment(); toast('Update posted') }$('productionUpdateForm').onsubmit = async e => {
+        $('updateForm').onsubmit = async e => {
     e.preventDefault();
+    const body = $('updateText').value.trim();
+    if (!body) return;
 
+    const { error } = await sb.from('department_updates').insert({
+        department_id: selectedDept,
+        user_id: user.id,
+        body
+    });
+
+    if (error) { alert(error.message); return; }
+
+    $('updateText').value = '';
+    await loadDepartment();
+    toast('Update posted');
+};
+
+$('productionUpdateForm').onsubmit = async e => {
+    e.preventDefault();
     const body = $('productionUpdateText').value.trim();
     if (!body) return;
 
@@ -645,50 +701,7 @@
         body
     });
 
-    if (error) {
-        alert(error.message);
-        return;
-    }
-
-    $('productionUpdateText').value = '';
-    await loadProductionUpdates();
-    toast('Production update posted');
-};$('productionUpdateForm').onsubmit = async e => {
-    e.preventDefault();
-
-    const body = $('productionUpdateText').value.trim();
-    if (!body) return;
-
-    const { error } = await sb.from('production_updates').insert({
-        user_id: user.id,
-        department_id: selectedDept,
-        body
-    });
-
-    if (error) {
-        alert(error.message);
-        return;
-    }
-
-    $('productionUpdateText').value = '';
-    await loadProductionUpdates();
-    toast('Production update posted');
-};;$('productionUpdateForm').onsubmit = async e => {
-    e.preventDefault();
-
-    const body = $('productionUpdateText').value.trim();
-    if (!body) return;
-
-    const { error } = await sb.from('production_updates').insert({
-        user_id: user.id,
-        department_id: selectedDept,
-        body
-    });
-
-    if (error) {
-        alert(error.message);
-        return;
-    }
+    if (error) { alert(error.message); return; }
 
     $('productionUpdateText').value = '';
     await loadProductionUpdates();
@@ -705,7 +718,7 @@
                 toast('PM contact saved')
             });
         };
-        $('manageBtn').onclick = () => openModal('Manage access', `<div class="notice">Enter the email of an existing member and choose their role. PMs can create and edit departments, tasks and steps. Members can post updates and mark steps complete.</div><div class="field"><label>Member email</label><input name="email" type="email" required></div><div class="field"><label>Role</label><select name="role"><option value="PM">Manager</option><option value="member">Member</option></select></div>`, async fd => { const { data, error } = await sb.rpc('set_member_role', { target_email: fd.get('email'), new_role: fd.get('role') }); if (error) throw error; toast(data || 'Access updated') });
+        $('manageBtn').onclick = () => openModal('Manage access', `<div class="notice">Enter the email of an existing member and choose their role. PMs can create and edit departments, tasks and steps. Members can post updates and mark steps complete.</div><div class="field"><label>Member email</label><input name="email" type="email" required></div><div class="field"><label>Role</label><select name="role"><option value="manager">PM</option><option value="member">Member</option></select></div>`, async fd => { const { data, error } = await sb.rpc('set_member_role', { target_email: fd.get('email'), new_role: fd.get('role') }); if (error) throw error; toast(data || 'Access updated') });
         $('signOutBtn').onclick = async () => { await sb.auth.signOut(); location.reload() }; $('toggleAuth').onclick = () => { isSignup = !isSignup; $('authTitle').textContent = isSignup ? 'Create your account' : 'Welcome back'; $('authSubmit').textContent = isSignup ? 'Sign up' : 'Sign in'; $('nameField').classList.toggle('hidden', !isSignup); $('toggleAuth').textContent = isSignup ? 'Already have an account? Sign in' : 'Need an account? Sign up' }; $('nameField').classList.add('hidden');
         $('authForm').onsubmit = async e => { e.preventDefault(); if (!configured) { msg('The workspace needs its Supabase URL and public key added in index.html before sign-in can work. Follow SETUP.md.'); return } const email = $('email').value, password = $('password').value; if (isSignup) { const { data, error } = await sb.auth.signUp({ email, password, options: { data: { display_name: $('displayName').value } } }); if (error) { msg(error.message); return } msg(data.session ? 'Account created. Loading…' : 'Account created. Check your email to confirm, then sign in.') } else { const { error } = await sb.auth.signInWithPassword({ email, password }); if (error) { msg(error.message); return } } };
         async function start() { if (!configured) { msg('Setup required: follow SETUP.md to connect a Supabase project. The app interface is ready, but shared sign-in is not connected yet.'); return } sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY); const { data: { session } } = await sb.auth.getSession(); if (session) { user = session.user; await showApp() } sb.auth.onAuthStateChange(async (_event, session) => { if (session && !user) { user = session.user; await showApp() } else if (!session) { user = null; $('appView').classList.add('hidden'); $('authView').classList.remove('hidden') } }) } async function showApp() { try { await loadProfile(); await loadAll(); $('authView').classList.add('hidden'); $('appView').classList.remove('hidden') } catch (e) { alert('Could not load workspace: ' + e.message) } } start();
