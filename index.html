@@ -681,7 +681,12 @@ $('productionUpdateForm').onsubmit = async e => {
     await loadProductionUpdates();
     toast('Production update posted');
 };
-        $('contactBtn').onclick = async () => { const { data, error } = await sb.from('production_settings').select('*').eq('id', 1).maybeSingle(); if (error) { alert(error.message); return } const x = data || {}; openModal('Director contact information', `<div class="notice">Only enter details you want production members to use to contact you.</div><div class="field"><label>Contact email</label><input name="contact_email" type="email" value="${esc(x.contact_email || '')}" ${profile.role === 'director' ? '' : 'readonly'}></div><div class="field"><label>Other contact method (optional)</label><input name="contact_other" value="${esc(x.contact_other || '')}" ${profile.role === 'director' ? '' : 'readonly'}></div>`, async fd => { if (profile.role !== 'director') return; const { error } = await sb.from('production_settings').upsert({ id: 1, contact_email: fd.get('contact_email'), contact_other: fd.get('contact_other'), production_title: $('productionTitle').textContent }); if (error) throw error; toast('Contact saved') }) }; $('pmContactBtn').onclick = async () => {
+        $('contactBtn').onclick = async () => { const { data, error } = await sb.from('production_settings').select('*').eq('id', 1).maybeSingle(); if (error) { alert(error.message); return } const x = data || {}; openModal('Director contact information', `<div class="notice">Only enter details you want production members to use to contact you.</div><div class="field"><label>Contact email</label><input name="contact_email" type="email" value="${esc(x.contact_email || '')}" ${profile.role === 'director' ? '' : 'readonly'}></div><div class="field"><label>Other contact method (optional)</label><input name="contact_other" value="${esc(x.contact_other || '')}" ${profile.role === 'director' ? '' : 'readonly'}></div>`, async fd => { if (profile.role !== 'director') return; const { error } = await sb.from('production_settings')
+    .update({
+        pm_contact_email: fd.get('pm_contact_email'),
+        pm_contact_other: fd.get('pm_contact_other')
+    })
+    .eq('id', 1); if (error) throw error; toast('Contact saved') }) }; $('pmContactBtn').onclick = async () => {
             const { data, error } = await sb.from('production_settings').select('*').eq('id', 1).maybeSingle();
             if (error) { alert(error.message); return }
             const x = data || {};
