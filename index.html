@@ -696,11 +696,10 @@ $('productionUpdateForm').onsubmit = async e => {
                 if (!manager()) return;
                 const { error } = await sb.from('production_settings')
     .update({
-        pm_contact_email: fd.get('pm_contact_email'),
-        pm_contact_other: fd.get('pm_contact_other'),
-        pm2_contact_email: fd.get('pm2_contact_email'),
-        pm2_contact_other: fd.get('pm2_contact_other')
+        contact_email: fd.get('contact_email'),
+        contact_other: fd.get('contact_other')
     })
+    .eq('id', 1);
     .eq('id', 1);
                 if (error) throw error;
                 toast('PM contact saved')
