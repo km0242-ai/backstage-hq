@@ -539,6 +539,7 @@
                     <div>
                         <h3 id="deptTitle">Choose a department</h3>
                         <div class="muted" id="deptSubtitle">Tasks and progress</div>
+                        <div id="deptPeople" style="margin-top:10px;"></div>
                     </div><button class="btn primary" id="addTaskBtn">+ Main task</button>
                 </div>
                 <div id="taskList">
@@ -613,7 +614,86 @@
         await loadProductionUpdates();
          if (departments.length) { if (!selectedDept || !departments.some(x => x.id === selectedDept)) selectedDept = departments[0].id; await loadDepartment() } else { $('deptTitle').textContent = 'No departments yet'; $('taskList').innerHTML = '<div class="empty">A director or manager can add the first department.</div>'; $('updatesList').innerHTML = '' } }
         function renderDepartments() { $('departmentList').innerHTML = departments.map(d => `<button class="dept ${d.id === selectedDept ? 'active' : ''}" data-dept="${d.id}">${esc(d.name)}</button>`).join(''); document.querySelectorAll('[data-dept]').forEach(b => b.onclick = async () => { selectedDept = b.dataset.dept; renderDepartments(); await loadDepartment() }); $('deptCount').textContent = departments.length }
-        async function loadDepartment() { const dep = departments.find(x => x.id === selectedDept); if (!dep) return; $('deptTitle').textContent = dep.name; $('deptSubtitle').textContent = 'Tasks, ordered steps and deadlines'; const t = await sb.from('tasks').select('*, task_steps(*)').eq('department_id', selectedDept).order('created_at'); if (t.error) throw t.error; tasks = t.data || []; tasks.forEach(x => x.task_steps.sort((a, b) => a.position - b.position)); renderTasks(); const u = await sb.from('department_updates').select('*, profiles(display_name,email)').eq('department_id', selectedDept).order('created_at', { ascending: false }).limit(30); if (u.error) throw u.error; updates = u.data || []; renderUpdates(); renderStats() }
+
+async function loadDepartmentPeople() {
+    const { data, error } = await sb
+        .from('department_people')
+        .select('*')
+        .eq('department_id', selectedDept)
+        .order('created_at');
+
+    if (error) throw error;
+
+    const people = data || [];
+    const area = $('deptPeople');
+
+    area.innerHTML = `
+        <div style="font-size:12px;font-weight:bold;margin-bottom:6px;">
+            DEPARTMENT MEMBERS
+        </div>
+        ${people.map(p => `
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:5px;">
+                <span style="flex:1;font-size:14px;">${esc(p.name)}</span>
+                ${manager() ? `
+                    <button class="btn" data-edit-person="${p.id}" style="padding:3px 8px;">Edit</button>
+                    <button class="btn" data-remove-person="${p.id}" style="padding:3px 8px;">×</button>
+                ` : ''}
+            </div>
+        `).join('')}
+        ${manager() ? `
+            <div style="display:flex;gap:6px;margin-top:7px;">
+                <input id="newPersonName" placeholder="Add a name..."
+                    style="flex:1;min-width:0;padding:7px;font-size:13px;">
+                <button class="btn primary" id="addPersonBtn" style="padding:5px 10px;">+ Add</button>
+            </div>
+        ` : ''}
+    `;
+
+    if (manager()) {
+        $('addPersonBtn').onclick = async () => {
+            const name = $('newPersonName').value.trim();
+            if (!name) return;
+
+            const { error } = await sb.from('department_people')
+                .insert({ department_id: selectedDept, name });
+
+            if (error) { alert(error.message); return; }
+            await loadDepartmentPeople();
+        };
+
+        area.querySelectorAll('[data-edit-person]').forEach(btn => {
+            btn.onclick = async () => {
+                const person = people.find(p => p.id === btn.dataset.editPerson);
+                const name = prompt('Edit name:', person.name);
+                if (name === null || !name.trim()) return;
+
+                const { error } = await sb.from('department_people')
+                    .update({ name: name.trim() })
+                    .eq('id', person.id);
+
+                if (error) { alert(error.message); return; }
+                await loadDepartmentPeople();
+            };
+        });
+
+        area.querySelectorAll('[data-remove-person]').forEach(btn => {
+            btn.onclick = async () => {
+                if (!confirm('Remove this person?')) return;
+
+                const { error } = await sb.from('department_people')
+                    .delete()
+                    .eq('id', btn.dataset.removePerson);
+
+                if (error) { alert(error.message); return; }
+                await loadDepartmentPeople();
+            };
+        });
+    }
+}
+
+        async function loadDepartment() { const dep = departments.find(x => x.id === selectedDept); if (!dep) return; $('deptTitle').textContent = dep.name; $('deptSubtitle').textContent = 'Tasks, ordered steps and deadlines';
+        await loadDepartmentPeople();
+         const t = await sb.from('tasks').select('*, task_steps(*)').eq('department_id', selectedDept).order('created_at'); if (t.error) throw t.error; tasks = t.data || []; tasks.forEach(x => x.task_steps.sort((a, b) => a.position - b.position)); renderTasks(); const u = await sb.from('department_updates').select('*, profiles(display_name,email)').eq('department_id', selectedDept).order('created_at', { ascending: false }).limit(30); if (u.error) throw u.error; updates = u.data || []; renderUpdates(); renderStats() }
         function renderStats() { const all = tasks.flatMap(t => t.task_steps || []); const done = all.filter(s => s.done).length; $('openCount').textContent = tasks.filter(t => !t.task_steps.every(s => s.done)).length; $('doneCount').textContent = all.length ? Math.round(done / all.length * 100) + '%' : '0%' }
         function renderTasks() { if (!tasks.length) { $('taskList').innerHTML = '<div class="empty">No tasks yet. Add a main task to get started.</div>'; renderStats(); return } $('taskList').innerHTML = tasks.map(t => { const steps = t.task_steps || [], done = steps.filter(s => s.done).length, locked = t.order_mode === 'sequential'; return `<article class="task"><div class="tasktop"><div><div class="tasktitle">${esc(t.title)}</div><div class="meta">${esc(t.description || '')}${t.due_date ? ' · Main deadline: ' + dateFmt(t.due_date) : ''}</div><div class="meta">${locked ? 'Steps must be completed in order' : 'Steps can be completed in any order'} · ${done}/${steps.length} steps complete</div></div>${manager() ? `<button class="btn" data-edittask="${t.id}">Edit</button>` : ''}</div><div class="steps">${steps.map((s, i) => { const blocked = locked && i > 0 && !steps.slice(0, i).every(x => x.done); return `<div class="step ${blocked ? 'locked' : ''}"><input type="checkbox" data-step="${s.id}" ${s.done ? 'checked' : ''} ${blocked ? 'disabled' : ''} aria-label="Complete ${esc(s.title)}"><div><div class="stepname ${s.done ? 'done' : ''}">${i + 1}. ${esc(s.title)}</div><div class="stepmeta">Due: ${dateFmt(s.due_date)}${s.progress_note ? ' · ' + esc(s.progress_note) : ''}</div></div>${manager() ? `<button class="btn" data-editstep="${s.id}">Edit</button>` : ''}</div>` }).join('') || '<div class="meta">No small steps added yet.</div>'}</div></article>` }).join(''); document.querySelectorAll('[data-step]').forEach(el => el.onchange = async () => { const { error } = await sb.rpc('update_step_progress', { p_step_id: el.dataset.step, p_done: el.checked, p_progress_note: null }); if (error) { alert(error.message); return } await loadDepartment(); toast('Progress updated') }); document.querySelectorAll('[data-edittask]').forEach(el => el.onclick = () => editTask(el.dataset.edittask)); document.querySelectorAll('[data-editstep]').forEach(el => el.onclick = () => editStep(el.dataset.editstep)); renderStats() }
         function renderUpdates() { $('updatesList').innerHTML = updates.map(u => `<div class="task"><div class="tasktitle">${esc(u.profiles?.display_name || u.profiles?.email || 'Production member')}</div><div class="meta">${new Date(u.created_at).toLocaleString()}</div><div style="margin-top:6px;white-space:pre-wrap">${esc(u.body)}</div></div>`).join('') || '<p class="muted">No updates yet.</p>' }async function loadProductionUpdates() {
