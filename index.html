@@ -613,7 +613,37 @@
         renderDepartments();
         await loadProductionUpdates();
          if (departments.length) { if (!selectedDept || !departments.some(x => x.id === selectedDept)) selectedDept = departments[0].id; await loadDepartment() } else { $('deptTitle').textContent = 'No departments yet'; $('taskList').innerHTML = '<div class="empty">A director or manager can add the first department.</div>'; $('updatesList').innerHTML = '' } }
-        function renderDepartments() { $('departmentList').innerHTML = departments.map(d => `<button class="dept ${d.id === selectedDept ? 'active' : ''}" data-dept="${d.id}">${esc(d.name)}</button>`).join(''); document.querySelectorAll('[data-dept]').forEach(b => b.onclick = async () => { selectedDept = b.dataset.dept; renderDepartments(); await loadDepartment() }); $('deptCount').textContent = departments.length }
+        function renderDepartments() {
+    const parents = departments.filter(d => !d.parent_id);
+
+    function renderBranch(parent, level = 0) {
+        const children = departments.filter(d => d.parent_id === parent.id);
+
+        return `
+            <div style="margin-left:${level * 18}px;">
+                <button class="dept ${parent.id === selectedDept ? 'active' : ''}"
+                    data-dept="${parent.id}">
+                    ${level ? '↳ ' : ''}${esc(parent.name)}
+                </button>
+                ${children.map(child => renderBranch(child, level + 1)).join('')}
+            </div>
+        `;
+    }
+
+    $('departmentList').innerHTML = parents
+        .map(parent => renderBranch(parent))
+        .join('');
+
+    document.querySelectorAll('[data-dept]').forEach(b => {
+        b.onclick = async () => {
+            selectedDept = b.dataset.dept;
+            renderDepartments();
+            await loadDepartment();
+        };
+    });
+
+    $('deptCount').textContent = departments.length;
+}
 
 async function loadDepartmentPeople() {
     const { data, error } = await sb
@@ -713,7 +743,41 @@ async function loadDepartmentPeople() {
         </div>
     `).join('') || '<p class="muted">No production-wide updates yet.</p>';
 }
-        $('addDeptBtn').onclick = () => openModal('Add department', `<div class="field"><label>Department name</label><input name="name" required placeholder="e.g. Lighting"></div><div class="field"><label>Description (optional)</label><input name="description"></div>`, async fd => { const { error } = await sb.from('departments').insert({ name: fd.get('name'), description: fd.get('description') }); if (error) throw error; await loadAll(); toast() });
+        $('addDeptBtn').onclick = () => openModal(
+    'Add department',
+    `
+    <div class="field">
+        <label>Department name</label>
+        <input name="name" required placeholder="e.g. Lighting">
+    </div>
+
+    <div class="field">
+        <label>Description (optional)</label>
+        <input name="description">
+    </div>
+
+    <div class="field">
+        <label>Parent department</label>
+        <select name="parent_id">
+            <option value="">None — Main department</option>
+            ${departments.map(d =>
+                `<option value="${d.id}">${esc(d.name)}</option>`
+            ).join('')}
+        </select>
+    </div>
+    `,
+    async fd => {
+        const { error } = await sb.from('departments').insert({
+            name: fd.get('name'),
+            description: fd.get('description'),
+            parent_id: fd.get('parent_id') || null
+        });
+
+        if (error) throw error;
+        await loadAll();
+        toast();
+    }
+);
         $('addTaskBtn').onclick = () => taskForm(); function taskForm(existing = null) { const steps = existing?.task_steps || []; openModal(existing ? 'Edit main task' : 'Create main task', `<div class="formgrid"><div class="field wide"><label>Main task</label><input name="title" required value="${esc(existing?.title || '')}" placeholder="Build the main stage"></div><div class="field wide"><label>Description</label><textarea name="description">${esc(existing?.description || '')}</textarea></div><div class="field"><label>Main deadline</label><input type="date" name="due_date" value="${existing?.due_date || ''}"></div><div class="field"><label>Step order</label><select name="order_mode"><option value="sequential" ${existing?.order_mode !== 'any' ? 'selected' : ''}>Must be completed in order</option><option value="any" ${existing?.order_mode === 'any' ? 'selected' : ''}>Any order</option></select></div></div><div class="notice">Add a separate deadline for every small step. You can add more steps later by editing this task.</div><div id="stepEditors">${steps.map((s, i) => stepEditor(s.title, s.due_date, i, s.id)).join('')}</div><button type="button" class="btn" id="addStepEditor">+ Add a small step</button>`, async fd => { const title = fd.get('title'), description = fd.get('description'), due_date = fd.get('due_date') || null, order_mode = fd.get('order_mode'); let taskId = existing?.id; if (existing) { const { error } = await sb.from('tasks').update({ title, description, due_date, order_mode }).eq('id', taskId); if (error) throw error } else { const { data, error } = await sb.from('tasks').insert({ department_id: selectedDept, title, description, due_date, order_mode, created_by: user.id }).select().single(); if (error) throw error; taskId = data.id } const editors = [...document.querySelectorAll('.stepeditor')]; const rows = editors.map((el, i) => ({ id: el.querySelector('[name="stepId"]').value || null, task_id: taskId, title: el.querySelector('[name="stepTitle"]').value.trim(), due_date: el.querySelector('[name="stepDate"]').value || null, position: i })).filter(x => x.title); const kept = rows.map(x => x.id).filter(Boolean); if (existing) { const removed = steps.filter(x => !kept.includes(x.id)); for (const oldStep of removed) { const { error } = await sb.from('task_steps').delete().eq('id', oldStep.id); if (error) throw error } } for (const row of rows) { if (row.id) {
     const oldStep = steps.find(s => s.id === row.id);
     const { error } = await sb.rpc('manager_edit_step', {
