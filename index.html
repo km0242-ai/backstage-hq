@@ -613,7 +613,8 @@
         renderDepartments();
         await loadProductionUpdates();
          if (departments.length) { if (!selectedDept || !departments.some(x => x.id === selectedDept)) selectedDept = departments[0].id; await loadDepartment() } else { $('deptTitle').textContent = 'No departments yet'; $('taskList').innerHTML = '<div class="empty">A director or manager can add the first department.</div>'; $('updatesList').innerHTML = '' } }
-        function renderDepartments() {
+        
+function renderDepartments() {
     const parents = departments.filter(d => !d.parent_id);
 
     function renderBranch(parent, level = 0) {
@@ -621,10 +622,20 @@
 
         return `
             <div style="margin-left:${level * 18}px;">
-                <button class="dept ${parent.id === selectedDept ? 'active' : ''}"
-                    data-dept="${parent.id}">
-                    ${level ? '↳ ' : ''}${esc(parent.name)}
-                </button>
+                <div style="display:flex;align-items:center;gap:5px;">
+                    <button class="dept ${parent.id === selectedDept ? 'active' : ''}"
+                        data-dept="${parent.id}" style="flex:1;">
+                        ${level ? '↳ ' : ''}${esc(parent.name)}
+                    </button>
+
+                    ${manager() ? `
+                        <button class="btn" data-edit-dept="${parent.id}"
+                            style="padding:4px 8px;">Edit</button>
+                        <button class="btn" data-delete-dept="${parent.id}"
+                            style="padding:4px 8px;">×</button>
+                    ` : ''}
+                </div>
+
                 ${children.map(child => renderBranch(child, level + 1)).join('')}
             </div>
         `;
@@ -639,6 +650,49 @@
             selectedDept = b.dataset.dept;
             renderDepartments();
             await loadDepartment();
+        };
+    });
+
+    document.querySelectorAll('[data-edit-dept]').forEach(b => {
+        b.onclick = async () => {
+            const dept = departments.find(d => d.id === b.dataset.editDept);
+            const name = prompt('Rename department:', dept.name);
+
+            if (name === null || !name.trim()) return;
+
+            const { error } = await sb.from('departments')
+                .update({ name: name.trim() })
+                .eq('id', dept.id);
+
+            if (error) {
+                alert(error.message);
+                return;
+            }
+
+            await loadAll();
+            toast('Department renamed');
+        };
+    });
+
+    document.querySelectorAll('[data-delete-dept]').forEach(b => {
+        b.onclick = async () => {
+            const dept = departments.find(d => d.id === b.dataset.deleteDept);
+
+            if (!confirm(
+                `Delete "${dept.name}" and ALL its sub-departments, tasks, updates and members? This cannot be undone.`
+            )) return;
+
+            const { error } = await sb.from('departments')
+                .delete()
+                .eq('id', dept.id);
+
+            if (error) {
+                alert(error.message);
+                return;
+            }
+
+            await loadAll();
+            toast('Department deleted');
         };
     });
 
